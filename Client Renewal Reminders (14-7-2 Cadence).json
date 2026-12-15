@@ -1,0 +1,783 @@
+{
+  "name": "Client Renewal Reminders (14-7-2 Cadence)",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "const TZ = 'Asia/Kathmandu';\nconst ALLOWED_SERVICES = new Set(['domain', 'hosting', 'domain_hosting', 'corporate_email']);\nconst ALLOWED_BILLING_CYCLES = new Set(['yearly', 'monthly', 'quarterly']);\nconst TARGET_DAYS = new Set([14, 7, 2]);\n// Larger number = farther from expiry (14d > 7d > 2d)\nconst STAGE_DAYS = { '14d': 14, '7d': 7, '2d': 2 };\nconst MS_PER_DAY = 86400000;\n\nconst getLocalYmd = (dateObj) => {\n  const parts = new Intl.DateTimeFormat('en-CA', {\n    timeZone: TZ,\n    year: 'numeric',\n    month: '2-digit',\n    day: '2-digit',\n  }).formatToParts(dateObj);\n  const y = parts.find((p) => p.type === 'year').value;\n  const m = parts.find((p) => p.type === 'month').value;\n  const d = parts.find((p) => p.type === 'day').value;\n  return `${y}-${m}-${d}`;\n};\n\nconst ymdToUtcMidnightMs = (ymd) => {\n  const raw = String(ymd || '').trim();\n  if (!raw) return NaN;\n  const match = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);\n  if (!match) return NaN;\n  const [, y, m, d] = match.map(Number);\n  const utcMs = Date.UTC(y, m - 1, d);\n  // Guard against invalid calendar dates like 2026-02-30 rolling over\n  const check = new Date(utcMs);\n  if (\n    check.getUTCFullYear() !== y ||\n    check.getUTCMonth() !== m - 1 ||\n    check.getUTCDate() !== d\n  ) {\n    return NaN;\n  }\n  return utcMs;\n};\n\nconst normalizeServiceType = (val) => {\n  const cleaned = String(val || '')\n    .trim()\n    .toLowerCase()\n    .replace(/[\\s-]+/g, '_');\n  if (cleaned === 'corporateemail') return 'corporate_email';\n  return cleaned;\n};\n\nconst normalizeBillingCycle = (val) => {\n  const cleaned = String(val || '')\n    .trim()\n    .toLowerCase()\n    .replace(/[\\s-]+/g, '_');\n  if (!cleaned || cleaned === 'annual' || cleaned === 'annually') return 'yearly';\n  return cleaned;\n};\n\nconst todayYmd = getLocalYmd(new Date());\nconst todayMs = ymdToUtcMidnightMs(todayYmd);\nconst results = [];\n\nfor (const item of $input.all()) {\n  const j = item.json;\n  const paymentStatus = String(j.payment_status || '').trim().toLowerCase();\n  if (paymentStatus === 'paid') continue;\n\n  const serviceType = normalizeServiceType(j.service_type);\n  if (!ALLOWED_SERVICES.has(serviceType)) continue;\n\n  const billingCycle = normalizeBillingCycle(j.billing_cycle);\n  if (!ALLOWED_BILLING_CYCLES.has(billingCycle)) continue;\n\n  const expiryMs = ymdToUtcMidnightMs(j.expiry_date);\n  if (Number.isNaN(expiryMs)) {\n    // Invalid or blank expiry_date is skipped; inspect input data if unexpected\n    continue;\n  }\n\n  const daysUntilExpiry = Math.round((expiryMs - todayMs) / MS_PER_DAY);\n  if (!TARGET_DAYS.has(daysUntilExpiry)) continue;\n\n  const stage = `${daysUntilExpiry}d`;\n  const currentStageDays = STAGE_DAYS[stage];\n  const lastSent = String(j.last_reminder_sent || '').trim().toLowerCase();\n\n  // Only block if this exact stage was already sent, or a closer-to-expiry stage (smaller days) was already sent\n  if (lastSent === stage) continue;\n  if (STAGE_DAYS[lastSent] !== undefined && STAGE_DAYS[lastSent] < currentStageDays) {\n    continue;\n  }\n\n  const stageTitle =\n    daysUntilExpiry === 14\n      ? 'Advance Renewal Notice & Invoice (14 Days Remaining)'\n      : daysUntilExpiry === 7\n        ? 'Renewal Reminder (7 Days Remaining)'\n        : 'Urgent Final Renewal Notice (2 Days Remaining)';\n\n  const cleanYmd = String(j.expiry_date).trim().slice(0, 10);\n  const invoiceNumber =\n    String(j.invoice_number || '').trim() ||\n    `REN-${stage.toUpperCase()}-${cleanYmd.replace(/-/g, '')}`;\n  const notes =\n    String(j.notes || '').trim() ||\n    `${stageTitle}. Expiry Date: ${cleanYmd}.`;\n\n  results.push({\n    json: {\n      ...j,\n      service_type: serviceType,\n      billing_cycle: billingCycle,\n      days_until_expiry: daysUntilExpiry,\n      reminder_stage: stage,\n      stage_title: stageTitle,\n      invoice_number: invoiceNumber,\n      notes,\n    },\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        -48
+      ],
+      "id": "194dee0d-d126-499a-bfa6-8c72fe3d6210",
+      "name": "Filter 14-7-2 Cadence"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.reminder_stage }}",
+                    "rightValue": "14d",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "434d2d97-c47e-4359-a96d-89e005de25b2"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "76a48f6b-5498-42a8-babe-d93c4fd4cc4d",
+                    "leftValue": "={{ $json.reminder_stage }}",
+                    "rightValue": "7d",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "6bebca7f-8d13-40e1-b24d-beb88247c448",
+                    "leftValue": "={{ $json.reminder_stage }}",
+                    "rightValue": "2d",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        528,
+        -48
+      ],
+      "id": "adbdd930-3698-45a3-9782-218241c8f404",
+      "name": "Split by renewal stage"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "QN6FBQbjHkOXIw5p",
+          "mode": "list",
+          "cachedResultName": "Realm Invoices",
+          "cachedResultUrl": "/projects/PbH5tgp38qZcJVuS/datatables/QN6FBQbjHkOXIw5p"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "client_name",
+              "displayName": "client_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "client_email",
+              "displayName": "client_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "client_address",
+              "displayName": "client_address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "service_type",
+              "displayName": "service_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "billing_cycle",
+              "displayName": "billing_cycle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "expiry_date",
+              "displayName": "expiry_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "unit",
+              "displayName": "unit",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "rate",
+              "displayName": "rate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "amount",
+              "displayName": "amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "reminder_stage",
+              "displayName": "reminder_stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "last_reminder_sent",
+              "displayName": "last_reminder_sent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "days_until_expiry",
+              "displayName": "days_until_expiry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "stage_title",
+              "displayName": "stage_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "e17c12c5-f4bb-4af3-85a3-de65360dd3de",
+      "name": "Save Invoice1",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        736,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const splitItems = (() => {\n  try {\n    return $('Split by renewal stage').all() || [];\n  } catch (e) {\n    return [];\n  }\n})();\n\nconst prepareItems = (() => {\n  try {\n    return $('Prepare Invoice').all() || [];\n  } catch (e) {\n    return [];\n  }\n})();\n\nconst saveItems = (() => {\n  try {\n    return $('Save Invoice1').all() || [];\n  } catch (e) {\n    return [];\n  }\n})();\n\nconst currencySymbols = { USD: '$', NPR: 'Rs. ', INR: '₹', EUR: '€' };\nconst escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n\nconst renderSingleInvoice = (inputItem, idx) => {\n  const currentJson = inputItem.json || {};\n  const prepareData =\n    splitItems[idx]?.json ||\n    prepareItems[idx]?.json ||\n    splitItems[0]?.json ||\n    prepareItems[0]?.json ||\n    {};\n  const saveData = saveItems[idx]?.json || saveItems[0]?.json || {};\n\n  const data = { ...saveData, ...prepareData, ...currentJson };\n\n  const get = (key, def = '') =>\n    data[key] !== undefined && data[key] !== null && data[key] !== '' ? data[key] : def;\n\n  const currencyCode = String(get('currency', '')).trim().toUpperCase();\n  const currencySymbol =\n    currencySymbols[currencyCode] || (currencyCode ? `${currencyCode} ` : '$');\n\n  const rawAmount = get('amount', '');\n  const formattedAmount =\n    rawAmount === ''\n      ? ''\n      : String(rawAmount).trim().startsWith(currencySymbol.trim())\n        ? String(rawAmount)\n        : `${currencySymbol}${rawAmount}`;\n\n  const rawRate = get('rate', '');\n  const formattedRate =\n    rawRate === ''\n      ? ''\n      : String(rawRate).trim().startsWith(currencySymbol.trim())\n        ? String(rawRate)\n        : `${currencySymbol}${rawRate}`;\n\n  const defaultInvoiceNumber = `INV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(get('id', String(idx + 1))).padStart(4, '0')}`;\n  const invoiceNumberVal = get('invoice_number', defaultInvoiceNumber);\n  const invoiceDateVal = get(\n    'invoice_date',\n    get('issue_date', new Date().toISOString().slice(0, 10))\n  );\n\n  // Update image URLs below if your asset filenames or branch in Invoice-assets differ\n  const logoUrl =\n    get('logo_url', 'https://raw.githubusercontent.com/subhamkkhadgi/Invoice-assets/main/realm%20infotech%20logo.png');\n  const signatureStampUrl =\n    get('signature_stamp_url', 'https://raw.githubusercontent.com/subhamkkhadgi/Invoice-assets/main/signature%20and%20stamp.png');\n\n  let html = `<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <style>\n*, *::before, *::after {\n      box-sizing: border-box;\n      margin: 0;\n      padding: 0;\n    }\n    body {\n      font-family: Arial, Helvetica, sans-serif;\n      color: #111827;\n      font-size: 13px;\n      padding: 20px;\n      background: #ffffff;\n    }\n    .invoice-box {\n      width: 100%;\n      max-width: 780px;\n      margin: 0 auto;\n      border: 1px solid #1f2937;\n    }\n    .header-row {\n      display: flex;\n      justify-content: space-between;\n      align-items: center;\n      padding: 16px 18px;\n      border-bottom: 1px solid #1f2937;\n    }\n    .company-info h2 {\n      font-size: 16px;\n      font-weight: 700;\n      margin-bottom: 6px;\n    }\n    .company-info p {\n      font-size: 12.5px;\n      line-height: 1.45;\n    }\n    .logo-box img {\n      max-height: 78px;\n      width: auto;\n      display: block;\n    }\n    .title-bar {\n      text-align: center;\n      font-size: 15px;\n      font-weight: 700;\n      letter-spacing: 0.5px;\n      padding: 9px 12px;\n      border-bottom: 1px solid #1f2937;\n    }\n    .meta-row {\n      display: flex;\n      justify-content: space-between;\n      padding: 9px 14px;\n      border-bottom: 1px solid #1f2937;\n      font-size: 13px;\n      font-weight: 700;\n    }\n    .client-row,\n    .address-row {\n      padding: 9px 14px;\n      border-bottom: 1px solid #1f2937;\n      font-size: 13px;\n      min-height: 34px;\n    }\n    table {\n      width: 100%;\n      border-collapse: collapse;\n    }\n    th,\n    td {\n      border-bottom: 1px solid #1f2937;\n      border-right: 1px solid #1f2937;\n      padding: 10px 12px;\n      vertical-align: top;\n    }\n    th:last-child,\n    td:last-child {\n      border-right: none;\n    }\n    th {\n      font-weight: 700;\n      text-align: center;\n    }\n    th.desc-col,\n    td.desc-col {\n      text-align: left;\n      width: 48%;\n    }\n    td.sn-col,\n    td.unit-col,\n    td.rate-col,\n    td.amt-col {\n      text-align: center;\n    }\n    td.item-cell {\n      height: 135px;\n    }\n    .total-label {\n      text-align: right;\n      font-weight: 700;\n      padding: 10px 14px;\n    }\n    .total-value {\n      text-align: center;\n      font-weight: 700;\n      padding: 10px 12px;\n    }\n    .notes-row {\n      padding: 10px 14px;\n      border-bottom: 1px solid #1f2937;\n      font-size: 12.5px;\n    }\n    .footer-grid {\n      display: flex;\n      min-height: 145px;\n    }\n    .sig-col {\n      width: 50%;\n      border-right: 1px solid #1f2937;\n      padding: 14px;\n      display: flex;\n      flex-direction: column;\n      justify-content: flex-end;\n      align-items: center;\n      text-align: center;\n    }\n    .sig-images {\n      display: flex;\n      align-items: center;\n      justify-content: center;\n      gap: 14px;\n      margin-bottom: 8px;\n    }\n    .sig-images img {\n      max-height: 62px;\n      width: auto;\n    }\n    .sig-title {\n      font-weight: 700;\n      font-size: 13px;\n    }\n    .sig-sub {\n      font-size: 12.5px;\n      margin-top: 2px;\n    }\n    .contact-col {\n      width: 50%;\n      padding: 14px 16px;\n      display: flex;\n      flex-direction: column;\n      justify-content: flex-end;\n      align-items: flex-end;\n      text-align: right;\n      font-size: 12.5px;\n      line-height: 1.45;\n    }\n    .contact-col .company-bold {\n      font-weight: 700;\n    }\n  </style>\n</head>\n<body>\n  <div class=\"invoice-box\">\n    <div class=\"header-row\">\n      <div class=\"company-info\">\n        <h2>Realm Infotech Pvt. Ltd.</h2>\n        <p>Kalanki, Kathmandu Nepal</p>\n        <p>Pan No. 605952371</p>\n      </div>\n      <div class=\"logo-box\">\n        <img src=\"{{logo_url}}\" alt=\"Realm Infotech Logo\" />\n      </div>\n    </div>\n\n    <div class=\"title-bar\">INVOICE</div>\n\n    <div class=\"meta-row\">\n      <div>Invoice No: {{invoice_number}}</div>\n      <div>Invoice Date: {{invoice_date}}</div>\n    </div>\n\n    <div class=\"client-row\">\n      <strong>Invoice To:</strong> {{client_name}}\n    </div>\n\n    <div class=\"address-row\">\n      <strong>Address:</strong> {{client_address}}\n    </div>\n\n    <table>\n      <thead>\n        <tr>\n          <th style=\"width: 8%;\">S/N</th>\n          <th class=\"desc-col\">Description</th>\n          <th style=\"width: 10%;\">Unit</th>\n          <th style=\"width: 14%;\">Rate</th>\n          <th style=\"width: 18%;\">Amount</th>\n        </tr>\n      </thead>\n      <tbody>\n        <tr>\n          <td class=\"sn-col item-cell\">1</td>\n          <td class=\"desc-col item-cell\">{{description}}</td>\n          <td class=\"unit-col item-cell\">{{unit}}</td>\n          <td class=\"rate-col item-cell\">{{formatted_rate}}</td>\n          <td class=\"amt-col item-cell\">{{formatted_amount}}</td>\n        </tr>\n        <tr>\n          <td colspan=\"3\" style=\"border-right: none;\"></td>\n          <td class=\"total-label\" style=\"border-left: none;\">Total<br/>Amount</td>\n          <td class=\"total-value\">{{formatted_amount}}</td>\n        </tr>\n      </tbody>\n    </table>\n\n    <div class=\"notes-row\">\n      <strong>Notes:</strong> {{notes}}\n    </div>\n\n    <div class=\"footer-grid\">\n      <div class=\"sig-col\">\n        <div class=\"sig-images\">\n          <img src=\"{{signature_stamp_url}}\" alt=\"Authorised Signature with stamp\" />\n        </div>\n        <div class=\"sig-title\">Authorised Signature with stamp</div>\n        <div class=\"sig-sub\">Realm Infotech Pvt. Ltd.</div>\n      </div>\n      <div class=\"contact-col\">\n        <div class=\"company-bold\">Realm Infotech Pvt. Ltd.</div>\n        <div>Kalanki, Kathmandu Nepal</div>\n        <div>+977 01-5529237, 9851056649, 9841700314</div>\n      </div>\n    </div>\n  </div>\n</body>\n</html>`;\n\n  const tokenMap = {\n    '{{invoice_number}}': invoiceNumberVal,\n    '{{invoice_date}}': invoiceDateVal,\n    '{{issue_date}}': invoiceDateVal,\n    '{{due_date}}': get('due_date'),\n    '{{client_name}}': get('client_name'),\n    '{{client_address}}': get('client_address'),\n    '{{description}}': get('description'),\n    '{{unit}}': get('unit', '1'),\n    '{{rate}}': rawRate,\n    '{{formatted_rate}}': formattedRate,\n    '{{amount}}': rawAmount,\n    '{{currency}}': currencyCode,\n    '{{formatted_amount}}': formattedAmount,\n    '{{notes}}': get(\n      'notes',\n      'Payment via bank transfer. Please quote the invoice number as reference.'\n    ),\n    '{{logo_url}}': logoUrl,\n    '{{signature_stamp_url}}': signatureStampUrl,\n\n    // n8n expression-style placeholders fallback:\n    \"{{ $('Save Invoice1').item.json.invoice_number }}\": invoiceNumberVal,\n    \"{{ $('Save Invoice1').item.json.client_name }}\": get('client_name'),\n    \"{{ $('Save Invoice1').item.json.client_address }}\": get('client_address'),\n    \"{{ $('Save Invoice1').item.json.description }}\": get('description'),\n    \"{{ $('Save Invoice1').item.json.amount }}\": rawAmount,\n    \"{{ $('Save Invoice1').item.json.currency }}\": currencyCode,\n    \"{{ $('Save Invoice1').item.json.issue_date }}\": invoiceDateVal,\n    \"{{ $('Save Invoice1').item.json.due_date }}\": get('due_date'),\n    \"{{ $('Save Invoice1').item.json.notes }}\": get('notes'),\n    \"{{ $('Prepare Invoice').item.json.issue_date }}\": invoiceDateVal,\n  };\n\n  for (const [token, val] of Object.entries(tokenMap)) {\n    html = html.replace(new RegExp(escapeRegExp(token), 'g'), String(val));\n  }\n\n  return {\n    json: {\n      invoice_number: invoiceNumberVal,\n      client_name: get('client_name'),\n      client_email: get('client_email'),\n      html_rendered: true,\n    },\n    binary: {\n      data: {\n        data: Buffer.from(html, 'utf-8'),\n        fileName: 'index.html',\n        mimeType: 'text/html',\n      },\n    },\n  };\n};\n\nreturn $input.all().map((item, idx) => renderSingleInvoice(item, idx));"
+      },
+      "id": "0f0fbe91-75e8-49a3-8c56-1cadc0abad99",
+      "name": "Render Invoice HTML1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://gotenberg:3000/forms/chromium/convert/html",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "data"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4a747487-0d0a-42d7-b9cb-7f1180cf6ba1",
+      "name": "Convert to PDF via Gotenberg2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1184,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.client_email }}",
+        "subject": "=Invoice {{ $json.invoice_number }} from Realm Infotech",
+        "message": "Please find attached your official invoice from Realm Infotech.",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {}
+            ]
+          },
+          "senderName": "Realm Infotech"
+        }
+      },
+      "id": "edc3ab1a-e5ab-4129-95c7-53ff19bf02d6",
+      "name": "Email Invoice to Client1",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1488,
+        112
+      ],
+      "webhookId": "f9e62dcb-505d-44b3-a7e8-5c6982c16308",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "34SztlvKhH5RIOXZ",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1Gah9lILgtki8kvm9mJJ0yfi8zVzslpwiWSrt_NXrVm0",
+          "mode": "list",
+          "cachedResultName": "Dummy data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Gah9lILgtki8kvm9mJJ0yfi8zVzslpwiWSrt_NXrVm0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Gah9lILgtki8kvm9mJJ0yfi8zVzslpwiWSrt_NXrVm0/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        80,
+        -48
+      ],
+      "id": "a8a772b5-745e-4311-a540-241bb73a662a",
+      "name": "Get row(s) in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "sUlPbsXNALiZ5sVY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1Gah9lILgtki8kvm9mJJ0yfi8zVzslpwiWSrt_NXrVm0",
+          "mode": "list",
+          "cachedResultName": "Dummy data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Gah9lILgtki8kvm9mJJ0yfi8zVzslpwiWSrt_NXrVm0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Gah9lILgtki8kvm9mJJ0yfi8zVzslpwiWSrt_NXrVm0/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Save Invoice1').item.json.row_number }}\n",
+            "last_reminder_sent": "={{ $('Save Invoice1').item.json.reminder_stage }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "client_name",
+              "displayName": "client_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "client_email",
+              "displayName": "client_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "client_address",
+              "displayName": "client_address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "service_type",
+              "displayName": "service_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "billing_cycle",
+              "displayName": "billing_cycle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "expiry_date",
+              "displayName": "expiry_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "unit",
+              "displayName": "unit",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "rate",
+              "displayName": "rate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "amount",
+              "displayName": "amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "last_reminder_sent",
+              "displayName": "last_reminder_sent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1824,
+        16
+      ],
+      "id": "601cbe55-4615-492a-9012-ffe982f091d1",
+      "name": "Update row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "sUlPbsXNALiZ5sVY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -160,
+        -352
+      ],
+      "id": "4b6b79e2-3628-4514-a75f-c1a6e017e747",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawRows = $input.all().map((item) => item.json);\n\nconst rows = rawRows.filter(\n  (row) =>\n    String(row.client_name || '').trim() !== '' ||\n    String(row.client_email || '').trim() !== ''\n);\n\nfunction parseAmount(val) {\n  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;\n  const cleaned = String(val ?? '').replace(/,/g, '').trim();\n  const num = Number(cleaned);\n  return Number.isFinite(num) ? num : 0;\n}\n\nfunction formatMoney(currency, amount) {\n  const formattedNum = Number(amount || 0).toLocaleString('en-US', {\n    maximumFractionDigits: 2,\n  });\n  return currency ? `${currency} ${formattedNum}` : formattedNum;\n}\n\nconst paidClients = [];\nconst unpaidClients = [];\n\nfor (const row of rows) {\n  const status = String(row.payment_status || 'unpaid').trim().toLowerCase();\n  const entry = {\n    client_name: String(row.client_name || 'Unknown Client').trim(),\n    client_email: String(row.client_email || '').trim(),\n    invoice_number: String(row.invoice_number || '').trim(),\n    description: String(row.description || '').trim(),\n    amount: parseAmount(row.amount),\n    currency: String(row.currency || '').trim().toUpperCase(),\n    expiry_date: String(row.expiry_date || '').trim(),\n    payment_status: status === 'paid' ? 'Paid' : 'Unpaid',\n  };\n\n  if (status === 'paid') {\n    paidClients.push(entry);\n  } else {\n    unpaidClients.push(entry);\n  }\n}\n\nfunction sumByCurrency(list) {\n  const map = {};\n  for (const item of list) {\n    const curr = item.currency || 'DEFAULT';\n    map[curr] = (map[curr] || 0) + item.amount;\n  }\n  const entries = Object.entries(map);\n  if (!entries.length) return '0';\n  return entries\n    .map(([curr, total]) => formatMoney(curr === 'DEFAULT' ? '' : curr, total))\n    .join(' | ');\n}\n\nconst unpaidTotalsText = sumByCurrency(unpaidClients);\nconst paidTotalsText = sumByCurrency(paidClients);\nconst reportDate = new Date().toISOString().slice(0, 10);\n\nconst unpaidListText = unpaidClients.length\n  ? unpaidClients\n      .map((c, idx) => {\n        const due = c.expiry_date ? ` · Due ${c.expiry_date}` : '';\n        const note = c.description ? ` (${c.description})` : '';\n        return `${idx + 1}. ${c.client_name} — ${formatMoney(c.currency, c.amount)}${due}${note}`;\n      })\n      .join('\\n')\n  : 'None';\n\nconst paidListText = paidClients.length\n  ? paidClients\n      .map((c, idx) => {\n        const note = c.description ? ` (${c.description})` : '';\n        return `${idx + 1}. ${c.client_name} — ${formatMoney(c.currency, c.amount)}${note}`;\n      })\n      .join('\\n')\n  : 'None';\n\nconst reportText = [\n  `Accounts Payment Summary (${reportDate})`,\n  ``,\n  `Total Clients: ${rows.length}`,\n  `Paid: ${paidClients.length} (${paidTotalsText})`,\n  `Unpaid: ${unpaidClients.length} (${unpaidTotalsText})`,\n  ``,\n  `Unpaid (${unpaidClients.length})`,\n  unpaidListText,\n  ``,\n  `Paid (${paidClients.length})`,\n  paidListText,\n].join('\\n');\n\nreturn [\n  {\n    json: {\n      report_date: reportDate,\n      total_clients: rows.length,\n      paid_count: paidClients.length,\n      unpaid_count: unpaidClients.length,\n      paid_totals_text: paidTotalsText,\n      unpaid_totals_text: unpaidTotalsText,\n      unpaid_clients: unpaidClients,\n      paid_clients: paidClients,\n      report_text: reportText,\n    },\n  },\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -416,
+        848
+      ],
+      "id": "4ea360fb-96e9-4289-8345-1e70e1375404",
+      "name": "Build Accounts Report"
+    },
+    {
+      "parameters": {
+        "sendTo": "subhamkhadgiisme@gmail.com",
+        "subject": "=Accounts Payment Report: {{ $json.paid_count }} Paid, {{ $json.unpaid_count }} Left to Pay",
+        "emailType": "text",
+        "message": "={{ $json.report_text }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Realm Infotech"
+        }
+      },
+      "id": "89c511f1-4f34-4391-a6ed-a4937bd642d7",
+      "name": "Email Invoice to Client2",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        -192,
+        848
+      ],
+      "webhookId": "f9e62dcb-505d-44b3-a7e8-5c6982c16308",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "34SztlvKhH5RIOXZ",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Filter 14-7-2 Cadence": {
+      "main": [
+        [
+          {
+            "node": "Split by renewal stage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split by renewal stage": {
+      "main": [
+        [
+          {
+            "node": "Save Invoice1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Invoice1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Invoice1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Invoice1": {
+      "main": [
+        [
+          {
+            "node": "Render Invoice HTML1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Invoice HTML1": {
+      "main": [
+        [
+          {
+            "node": "Convert to PDF via Gotenberg2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to PDF via Gotenberg2": {
+      "main": [
+        [
+          {
+            "node": "Email Invoice to Client1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Invoice to Client1": {
+      "main": [
+        [
+          {
+            "node": "Update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "Filter 14-7-2 Cadence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Accounts Report": {
+      "main": [
+        [
+          {
+            "node": "Email Invoice to Client2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b2e5d4d6-7574-4ebe-94b6-b25b51206884",
+  "meta": {
+    "instanceId": "4dcfad7c58f990d1d349fb5ad453fe346f091e28c6f522d5e74b2cab82f21eed"
+  },
+  "nodeGroups": [],
+  "id": "MrLpC6oNVsvuvjSv",
+  "tags": []
+}
