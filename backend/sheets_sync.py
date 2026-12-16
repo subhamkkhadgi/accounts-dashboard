@@ -1,3 +1,4 @@
+import json
 import os
 import traceback
 from dotenv import load_dotenv
@@ -5,14 +6,28 @@ from dotenv import load_dotenv
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
 
 import gspread
+from google.oauth2.service_account import Credentials
 from sqlalchemy.orm import Session
 from typing import List, Dict, Optional, Tuple
 
 from .models import Client, Client as ClientModel
 
+SCOPES = [
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive",
+]
+
 
 def get_google_sheet_client() -> gspread.Spreadsheet:
-    """Authorize and return a gspread Spreadsheet object."""
+    """Authorize and return a gspread Client object."""
+    service_account_json = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON")
+    if service_account_json:
+        info = json.loads(service_account_json)
+        if isinstance(info.get("private_key"), str):
+            info["private_key"] = info["private_key"].replace("\\n", "\n")
+        creds = Credentials.from_service_account_info(info, scopes=SCOPES)
+        return gspread.authorize(creds)
+
     service_account_file = os.getenv(
         "GOOGLE_SERVICE_ACCOUNT_FILE", "./service-account.json"
     )

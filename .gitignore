@@ -26,10 +26,12 @@ dist-ssr
 # Python & Environment
 backend/.venv/
 .venv/
+venv/
 __pycache__/
 *.pyc
 .env
 .env.*
+!.env.example
 
 # Credentials / Secrets
 service-account.json
