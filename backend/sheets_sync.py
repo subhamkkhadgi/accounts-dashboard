@@ -10,7 +10,7 @@ from google.oauth2.service_account import Credentials
 from sqlalchemy.orm import Session
 from typing import List, Dict, Optional, Tuple
 
-from .models import Client, Client as ClientModel
+from models import Client, Client as ClientModel
 
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",

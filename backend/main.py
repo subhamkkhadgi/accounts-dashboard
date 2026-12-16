@@ -10,16 +10,16 @@ from sqlalchemy.orm import Session
 from sqlalchemy import cast, Numeric, or_, func
 from typing import Optional, List
 
-from .database import get_db, SessionLocal, Base, engine
-from .sheets_sync import (
+from database import get_db, SessionLocal, Base, engine
+from sheets_sync import (
     get_google_sheet_client,
     sync_to_postgresql,
     find_client_by_id,
 )
-from .schemas import Client, ClientCreate, ClientUpdate
+from schemas import Client, ClientCreate, ClientUpdate
 
 # Register models with Base.metadata so create_all() works
-from . import models  # noqa: F401 (registers Client with Base.metadata)
+import models  # noqa: F401 (registers Client with Base.metadata)
 
 SHEET_HEADERS = [
     "client_name",
@@ -124,7 +124,7 @@ async def list_clients(
                 print("Sheet sync warning: error occurred")
                 traceback.print_exc()
 
-    from .models import Client as ClientModel
+    from models import Client as ClientModel
 
     query = db.query(ClientModel)
 
@@ -196,7 +196,7 @@ async def list_clients(
 @app.get("/api/clients/{record_id}", response_model=Client)
 async def get_client(record_id: int, db: Session = Depends(get_db)):
     """Get a single client by ID. Returns 404 if not found."""
-    from .models import Client as ClientModel
+    from models import Client as ClientModel
 
     client = db.query(ClientModel).filter(ClientModel.id == record_id).first()
     if not client:
@@ -209,7 +209,7 @@ async def get_client(record_id: int, db: Session = Depends(get_db)):
 @app.delete("/api/clients/{record_id}")
 async def delete_client(record_id: int, db: Session = Depends(get_db)):
     """Delete a client by ID from Google Sheets (if linked) and PostgreSQL."""
-    from .models import Client as ClientModel
+    from models import Client as ClientModel
 
     client = db.query(ClientModel).filter(ClientModel.id == record_id).first()
     if not client:
@@ -305,7 +305,7 @@ async def create_client(
         if new_sheet_row_number is not None and new_sheet_row_number < 2:
             new_sheet_row_number = 2
 
-        from .models import Client as ClientModel
+        from models import Client as ClientModel
 
         db_session = SessionLocal()
         try:
