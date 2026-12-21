@@ -47,16 +47,20 @@ export async function listClients(params = {}) {
     url.searchParams.append(key, String(value));
   }
 
-  const response = await fetch(url);
+  const response = await fetch(url, {
+    credentials: "include",
+  });
 
   if (!response.ok) {
     const errData = await response.json().catch(() => ({}));
-    throw new Error(
+    const error = new Error(
       formatApiError(
         errData,
         `HTTP ${response.status} - Error fetching clients`
       )
     );
+    error.status = response.status;
+    throw error;
   }
 
   const data = await response.json();
@@ -73,16 +77,20 @@ export async function listClients(params = {}) {
 
 /** GET /api/clients/{id} */
 export async function getClient(id) {
-  const response = await fetch(`${VITE_API_BASE_URL}/api/clients/${id}`);
+  const response = await fetch(`${VITE_API_BASE_URL}/api/clients/${id}`, {
+    credentials: "include",
+  });
 
   if (!response.ok) {
     const errData = await response.json().catch(() => ({}));
-    throw new Error(
+    const error = new Error(
       formatApiError(
         errData,
         `HTTP ${response.status} - Error fetching client ${id}`
       )
     );
+    error.status = response.status;
+    throw error;
   }
 
   const data = await response.json();
@@ -99,6 +107,7 @@ export async function getClient(id) {
 export async function createClient(clientData) {
   const response = await fetch(`${VITE_API_BASE_URL}/api/clients`, {
     method: "POST",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
     },
@@ -107,12 +116,14 @@ export async function createClient(clientData) {
 
   if (!response.ok) {
     const errData = await response.json().catch(() => ({}));
-    throw new Error(
+    const error = new Error(
       formatApiError(
         errData,
         `HTTP ${response.status} - Error creating client`
       )
     );
+    error.status = response.status;
+    throw error;
   }
 
   return response.json();
@@ -122,6 +133,7 @@ export async function createClient(clientData) {
 export async function updateClient(id, clientData) {
   const response = await fetch(`${VITE_API_BASE_URL}/api/clients/${id}`, {
     method: "PATCH",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
     },
@@ -130,12 +142,14 @@ export async function updateClient(id, clientData) {
 
   if (!response.ok) {
     const errData = await response.json().catch(() => ({}));
-    throw new Error(
+    const error = new Error(
       formatApiError(
         errData,
         `HTTP ${response.status} - Error updating client ${id}`
       )
     );
+    error.status = response.status;
+    throw error;
   }
 
   return response.json();
@@ -145,16 +159,19 @@ export async function updateClient(id, clientData) {
 export async function deleteClient(id) {
   const response = await fetch(`${VITE_API_BASE_URL}/api/clients/${id}`, {
     method: "DELETE",
+    credentials: "include",
   });
 
   if (!response.ok) {
     const errData = await response.json().catch(() => ({}));
-    throw new Error(
+    const error = new Error(
       formatApiError(
         errData,
         `HTTP ${response.status} - Error deleting client ${id}`
       )
     );
+    error.status = response.status;
+    throw error;
   }
 
   return response.json();

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, Literal, Union
 from datetime import datetime
 
@@ -53,5 +53,18 @@ class Client(ClientCreate):
     sheet_row_number: int
     created_at: Optional[Union[datetime, str]] = None
     updated_at: Optional[Union[datetime, str]] = None
+
+    model_config = {"from_attributes": True}
+
+
+class AuthRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+
+
+class UserOut(BaseModel):
+    id: int
+    email: EmailStr
+    is_active: bool
 
     model_config = {"from_attributes": True}

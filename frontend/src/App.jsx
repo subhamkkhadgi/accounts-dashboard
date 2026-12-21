@@ -3,7 +3,9 @@ import "./App.css";
 import { FilterBar } from "./components/FilterBar";
 import { ClientsTable } from "./components/ClientsTable";
 import { AddClientModal } from "./components/AddClientModal";
+import AuthGate from "./components/AuthGate";
 import { exportClientsToCsv } from "./utils/exportCsv";
+import { getMe, logout } from "./api/auth";
 import {
   listClients,
   createClient,
@@ -44,12 +46,37 @@ function isOverdueOrDueSoon(expiryDateStr, urgentDays = 15) {
 }
 
 export function App() {
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
+
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [filters, setFilters] = useState({});
   const [expiryFilter, setExpiryFilter] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setAuthLoading(true);
+    getMe()
+      .then((me) => {
+        if (!active) return;
+        setUser(me);
+      })
+      .catch(() => {
+        if (!active) return;
+        setUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const fetchClients = useCallback(
     async (currentFilters, isMountedRef = { current: true }) => {
@@ -64,6 +91,11 @@ export function App() {
         setError(null);
       } catch (e) {
         if (!isMountedRef.current) return;
+        if (e?.status === 401) {
+          setUser(null);
+          setClients([]);
+          return;
+        }
         setError(e.message || "Failed to load clients");
       } finally {
         if (isMountedRef.current) {
@@ -75,12 +107,32 @@ export function App() {
   );
 
   useEffect(() => {
+    if (!user) {
+      setClients([]);
+      setLoading(false);
+      return;
+    }
     const mountedRef = { current: true };
     fetchClients(filters, mountedRef);
     return () => {
       mountedRef.current = false;
     };
-  }, [filters, fetchClients]);
+  }, [user, filters, fetchClients]);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await logout();
+    } catch {
+      // Clear local session state even if cookie is already expired/missing
+    } finally {
+      setUser(null);
+      setClients([]);
+      setError(null);
+      setIsAddOpen(false);
+      setLoggingOut(false);
+    }
+  };
 
   const handleFilterChange = useCallback((newFilters) => {
     setFilters(newFilters);
@@ -88,8 +140,16 @@ export function App() {
   }, []);
 
   const handleCreateClient = async (payload) => {
-    await createClient(payload);
-    await fetchClients(filters);
+    try {
+      await createClient(payload);
+      await fetchClients(filters);
+    } catch (e) {
+      if (e?.status === 401) {
+        setUser(null);
+        return;
+      }
+      throw e;
+    }
   };
 
   const handleToggleStatus = async (client) => {
@@ -115,6 +175,10 @@ export function App() {
       );
       setError(null);
     } catch (e) {
+      if (e?.status === 401) {
+        setUser(null);
+        return;
+      }
       setError(e.message || "Failed to update payment status");
     }
   };
@@ -136,6 +200,10 @@ export function App() {
       );
       setError(null);
     } catch (e) {
+      if (e?.status === 401) {
+        setUser(null);
+        return;
+      }
       setError(e.message || "Failed to update client");
     }
   };
@@ -146,6 +214,10 @@ export function App() {
       setClients((prev) => prev.filter((c) => c.id !== id));
       setError(null);
     } catch (e) {
+      if (e?.status === 401) {
+        setUser(null);
+        return;
+      }
       setError(e.message || "Failed to delete client");
     }
   };
@@ -188,6 +260,30 @@ export function App() {
       formattedUnpaid: formatCurrencyTotals(unpaidByCurrency),
     };
   }, [visibleClients]);
+
+  if (authLoading) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "var(--bg)",
+          color: "var(--text)",
+          fontFamily:
+            "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+          fontSize: 14,
+        }}
+      >
+        Checking session...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthGate onSuccess={(authedUser) => setUser(authedUser)} />;
+  }
 
   return (
     <div
@@ -283,6 +379,25 @@ export function App() {
               }}
             >
               + Add Client
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              style={{
+                padding: "9px 14px",
+                borderRadius: 8,
+                border: "1px solid var(--border)",
+                background: "transparent",
+                color: "var(--text)",
+                fontSize: 13.5,
+                fontWeight: 550,
+                cursor: loggingOut ? "not-allowed" : "pointer",
+                opacity: loggingOut ? 0.6 : 1,
+              }}
+            >
+              {loggingOut ? "Logging out..." : "Logout"}
             </button>
           </div>
         </div>

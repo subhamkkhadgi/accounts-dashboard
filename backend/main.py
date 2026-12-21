@@ -17,6 +17,8 @@ from sheets_sync import (
     find_client_by_id,
 )
 from schemas import Client, ClientCreate, ClientUpdate
+from auth import get_current_user
+from auth_routes import router as auth_router
 
 # Register models with Base.metadata so create_all() works
 import models  # noqa: F401 (registers Client with Base.metadata)
@@ -82,6 +84,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
+
 # Ensure PostgreSQL tables exist on application startup
 Base.metadata.create_all(bind=engine, checkfirst=True)
 
@@ -91,7 +95,7 @@ async def health_check():
     return {"status": "ok"}
 
 
-@app.get("/api/clients", response_model=List[Client])
+@app.get("/api/clients", response_model=List[Client], dependencies=[Depends(get_current_user)])
 async def list_clients(
     q: Optional[str] = None,
     payment_status: Optional[str] = None,
@@ -193,7 +197,7 @@ async def list_clients(
         return []
 
 
-@app.get("/api/clients/{record_id}", response_model=Client)
+@app.get("/api/clients/{record_id}", response_model=Client, dependencies=[Depends(get_current_user)])
 async def get_client(record_id: int, db: Session = Depends(get_db)):
     """Get a single client by ID. Returns 404 if not found."""
     from models import Client as ClientModel
@@ -206,7 +210,7 @@ async def get_client(record_id: int, db: Session = Depends(get_db)):
     return client
 
 
-@app.delete("/api/clients/{record_id}")
+@app.delete("/api/clients/{record_id}", dependencies=[Depends(get_current_user)])
 async def delete_client(record_id: int, db: Session = Depends(get_db)):
     """Delete a client by ID from Google Sheets (if linked) and PostgreSQL."""
     from models import Client as ClientModel
@@ -256,7 +260,7 @@ async def delete_client(record_id: int, db: Session = Depends(get_db)):
     return {"detail": f"Client with id {record_id} deleted successfully"}
 
 
-@app.post("/api/clients", response_model=Client)
+@app.post("/api/clients", response_model=Client, dependencies=[Depends(get_current_user)])
 async def create_client(
     client_in: ClientCreate,
     db: Session = Depends(get_db),
@@ -339,7 +343,7 @@ async def create_client(
         raise HTTPException(status_code=500, detail=f"Error creating client: {str(e)}")
 
 
-@app.patch("/api/clients/{record_id}", response_model=Client)
+@app.patch("/api/clients/{record_id}", response_model=Client, dependencies=[Depends(get_current_user)])
 async def update_client(
     record_id: int,
     client_in: ClientUpdate,
