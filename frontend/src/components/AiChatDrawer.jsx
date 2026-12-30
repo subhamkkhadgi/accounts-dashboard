@@ -1,6 +1,6 @@
 import { Fragment, useState, useRef, useEffect } from "react";
 import { sendAiMessage } from "../api/ai";
-import "./AichatDrawer.css";
+import "./AiChatDrawer.css";
 
 const QUICK_PROMPTS = [
   "Give me a quick billing summary",
