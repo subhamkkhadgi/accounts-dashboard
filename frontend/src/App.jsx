@@ -1,3 +1,4 @@
+import AiChatDrawer from "./components/AiChatDrawer";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import "./App.css";
 import { FilterBar } from "./components/FilterBar";
@@ -5,7 +6,7 @@ import { ClientsTable } from "./components/ClientsTable";
 import { AddClientModal } from "./components/AddClientModal";
 import AuthGate from "./components/AuthGate";
 import { exportClientsToCsv } from "./utils/exportCsv";
-import { getMe, logout } from "./api/auth";
+import { getMe, logout, onUnauthorized } from "./api/auth";
 import {
   listClients,
   createClient,
@@ -48,6 +49,7 @@ function isOverdueOrDueSoon(expiryDateStr, urgentDays = 15) {
 export function App() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authNotice, setAuthNotice] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
 
   const [clients, setClients] = useState([]);
@@ -58,12 +60,23 @@ export function App() {
   const [isAddOpen, setIsAddOpen] = useState(false);
 
   useEffect(() => {
+    return onUnauthorized(({ message }) => {
+      setUser(null);
+      setClients([]);
+      setError(null);
+      setIsAddOpen(false);
+      setAuthNotice(message || "Session expired. Please sign in again.");
+    });
+  }, []);
+
+  useEffect(() => {
     let active = true;
     setAuthLoading(true);
     getMe()
       .then((me) => {
         if (!active) return;
         setUser(me);
+        setAuthNotice("");
       })
       .catch(() => {
         if (!active) return;
@@ -94,6 +107,7 @@ export function App() {
         if (e?.status === 401) {
           setUser(null);
           setClients([]);
+          setAuthNotice("Session expired. Please sign in again.");
           return;
         }
         setError(e.message || "Failed to load clients");
@@ -129,6 +143,7 @@ export function App() {
       setUser(null);
       setClients([]);
       setError(null);
+      setAuthNotice("");
       setIsAddOpen(false);
       setLoggingOut(false);
     }
@@ -146,6 +161,7 @@ export function App() {
     } catch (e) {
       if (e?.status === 401) {
         setUser(null);
+        setAuthNotice("Session expired. Please sign in again.");
         return;
       }
       throw e;
@@ -177,6 +193,7 @@ export function App() {
     } catch (e) {
       if (e?.status === 401) {
         setUser(null);
+        setAuthNotice("Session expired. Please sign in again.");
         return;
       }
       setError(e.message || "Failed to update payment status");
@@ -202,6 +219,7 @@ export function App() {
     } catch (e) {
       if (e?.status === 401) {
         setUser(null);
+        setAuthNotice("Session expired. Please sign in again.");
         return;
       }
       setError(e.message || "Failed to update client");
@@ -216,6 +234,7 @@ export function App() {
     } catch (e) {
       if (e?.status === 401) {
         setUser(null);
+        setAuthNotice("Session expired. Please sign in again.");
         return;
       }
       setError(e.message || "Failed to delete client");
@@ -282,7 +301,15 @@ export function App() {
   }
 
   if (!user) {
-    return <AuthGate onSuccess={(authedUser) => setUser(authedUser)} />;
+    return (
+      <AuthGate
+        initialError={authNotice}
+        onSuccess={(authedUser) => {
+          setAuthNotice("");
+          setUser(authedUser);
+        }}
+      />
+    );
   }
 
   return (
@@ -533,6 +560,7 @@ export function App() {
         onClose={() => setIsAddOpen(false)}
         onCreate={handleCreateClient}
       />
+      <AiChatDrawer />
     </div>
   );
 }

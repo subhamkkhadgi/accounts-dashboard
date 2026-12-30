@@ -19,6 +19,7 @@ from sheets_sync import (
 from schemas import Client, ClientCreate, ClientUpdate
 from auth import get_current_user
 from auth_routes import router as auth_router
+from ai_routes import router as ai_router
 
 # Register models with Base.metadata so create_all() works
 import models  # noqa: F401 (registers Client with Base.metadata)
@@ -85,6 +86,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(ai_router)
 
 # Ensure PostgreSQL tables exist on application startup
 Base.metadata.create_all(bind=engine, checkfirst=True)

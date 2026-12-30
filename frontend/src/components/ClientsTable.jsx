@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { EditClientModal } from "./EditClientModal";
+import { TableSkeleton, EmptyState } from "./DashboardStates";
 
 const thStyle = {
   padding: "11px 14px",
@@ -305,18 +306,7 @@ export function ClientsTable({
   };
 
   if (loading) {
-    return (
-      <div
-        style={{
-          padding: 36,
-          textAlign: "center",
-          fontSize: 13.5,
-          color: "var(--muted, var(--text-muted, #94a3b8))",
-        }}
-      >
-        Loading...
-      </div>
-    );
+    return <TableSkeleton rows={5} />;
   }
 
   if (error) {
@@ -336,16 +326,10 @@ export function ClientsTable({
 
   if (!Array.isArray(clients) || clients.length === 0) {
     return (
-      <div
-        style={{
-          padding: 36,
-          textAlign: "center",
-          fontSize: 13.5,
-          color: "var(--muted, var(--text-muted, #94a3b8))",
-        }}
-      >
-        No clients found
-      </div>
+      <EmptyState
+        title="No clients found"
+        description="No client records match the current filters, or no clients have been added yet."
+      />
     );
   }
 
