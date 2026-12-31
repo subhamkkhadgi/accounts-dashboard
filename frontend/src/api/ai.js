@@ -1,10 +1,14 @@
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+import { getAuthHeaders, notifyUnauthorized } from "./auth";
+
+const API_BASE = (
+  import.meta.env.VITE_API_URL || "http://localhost:8000"
+).replace(/\/+$/, "");
 
 export async function sendAiMessage(message, history = []) {
   const res = await fetch(`${API_BASE}/ai/chat`, {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       message,
       history: history.slice(-6),
@@ -12,7 +16,12 @@ export async function sendAiMessage(message, history = []) {
   });
 
   if (res.status === 401) {
-    const err = new Error("Session expired. Please sign in again.");
+    const detail = {
+      path: "/ai/chat",
+      message: "Session expired. Please sign in again.",
+    };
+    notifyUnauthorized(detail);
+    const err = new Error(detail.message);
     err.status = 401;
     throw err;
   }

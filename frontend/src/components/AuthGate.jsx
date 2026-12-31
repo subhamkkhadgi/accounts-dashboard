@@ -203,7 +203,7 @@ function formatAuthError(err, mode) {
   return rawMessage || "Authentication failed. Please try again.";
 }
 
-export default function AuthGate({ onSuccess }) {
+export default function AuthGate({ onSuccess, initialError = "" }) {
   const [mode, setMode] = useState("login"); // "login" | "signup"
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -213,11 +213,17 @@ export default function AuthGate({ onSuccess }) {
   const [togglePress, setTogglePress] = useState(false);
   const [submitHover, setSubmitHover] = useState(false);
   const [submitPress, setSubmitPress] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
   const [submitting, setSubmitting] = useState(false);
 
   const emailRef = useRef(null);
   const shouldFocusEmailRef = useRef(false);
+
+  useEffect(() => {
+    if (initialError) {
+      setError(initialError);
+    }
+  }, [initialError]);
 
   useEffect(() => {
     if (!shouldFocusEmailRef.current) return;

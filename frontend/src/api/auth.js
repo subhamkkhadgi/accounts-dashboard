@@ -1,6 +1,50 @@
 const API_BASE = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+const AUTH_TOKEN_KEY = "auth_fallback_token";
 
 const unauthorizedListeners = new Set();
+let memoryAuthToken = null;
+
+function readStoredToken() {
+  if (memoryAuthToken) {
+    return memoryAuthToken;
+  }
+  try {
+    const token = window.sessionStorage.getItem(AUTH_TOKEN_KEY);
+    memoryAuthToken = token || null;
+    return memoryAuthToken;
+  } catch {
+    return null;
+  }
+}
+
+export function getAuthToken() {
+  return readStoredToken();
+}
+
+export function setAuthToken(token) {
+  memoryAuthToken = token || null;
+  try {
+    if (token) {
+      window.sessionStorage.setItem(AUTH_TOKEN_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage errors (e.g., restricted privacy modes)
+  }
+}
+
+export function clearAuthToken() {
+  setAuthToken(null);
+}
+
+export function getAuthHeaders(extraHeaders = {}) {
+  const token = readStoredToken();
+  return {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extraHeaders,
+  };
+}
 
 export function onUnauthorized(listener) {
   unauthorizedListeners.add(listener);
@@ -17,10 +61,10 @@ async function requestAuth(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {
     ...fetchOptions,
     credentials: "include",
-    headers: {
+    headers: getAuthHeaders({
       "Content-Type": "application/json",
       ...(fetchOptions.headers || {}),
-    },
+    }),
   });
 
   if (response.status === 204) {
@@ -51,27 +95,43 @@ async function requestAuth(path, options = {}) {
   return data;
 }
 
-export function signup(email, password) {
-  return requestAuth("/auth/signup", {
+export async function signup(email, password) {
+  const data = await requestAuth("/auth/signup", {
     method: "POST",
     body: JSON.stringify({ email, password }),
     skipUnauthorizedEvent: true,
   });
+
+  if (data?.token) {
+    setAuthToken(data.token);
+  }
+
+  return data?.user ?? data;
 }
 
-export function login(email, password) {
-  return requestAuth("/auth/login", {
+export async function login(email, password) {
+  const data = await requestAuth("/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
     skipUnauthorizedEvent: true,
   });
+
+  if (data?.token) {
+    setAuthToken(data.token);
+  }
+
+  return data?.user ?? data;
 }
 
-export function logout() {
-  return requestAuth("/auth/logout", {
-    method: "POST",
-    skipUnauthorizedEvent: true,
-  });
+export async function logout() {
+  try {
+    return await requestAuth("/auth/logout", {
+      method: "POST",
+      skipUnauthorizedEvent: true,
+    });
+  } finally {
+    clearAuthToken();
+  }
 }
 
 export function getMe() {
