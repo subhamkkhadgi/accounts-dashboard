@@ -1,6 +1,7 @@
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from auth import (
@@ -22,6 +23,11 @@ COOKIE_SAMESITE = "none" if COOKIE_SECURE else "lax"
 COOKIE_MAX_AGE = ACCESS_TOKEN_EXPIRE_HOURS * 60 * 60
 
 
+class AuthResponse(BaseModel):
+    user: UserOut
+    token: str
+
+
 def _set_auth_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         key=COOKIE_NAME,
@@ -34,7 +40,7 @@ def _set_auth_cookie(response: Response, token: str) -> None:
     )
 
 
-@router.post("/signup", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.post("/signup", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 def signup(payload: AuthRequest, response: Response, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
     existing_user = db.query(User).filter(User.email == email).first()
@@ -51,10 +57,10 @@ def signup(payload: AuthRequest, response: Response, db: Session = Depends(get_d
 
     token = create_access_token(user.id)
     _set_auth_cookie(response, token)
-    return user
+    return {"user": user, "token": token}
 
 
-@router.post("/login", response_model=UserOut)
+@router.post("/login", response_model=AuthResponse)
 def login(payload: AuthRequest, response: Response, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email).first()
@@ -72,7 +78,7 @@ def login(payload: AuthRequest, response: Response, db: Session = Depends(get_db
 
     token = create_access_token(user.id)
     _set_auth_cookie(response, token)
-    return user
+    return {"user": user, "token": token}
 
 
 @router.post("/logout")
