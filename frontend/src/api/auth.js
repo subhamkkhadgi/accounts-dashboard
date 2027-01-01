@@ -1,5 +1,6 @@
 const API_BASE = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 const AUTH_TOKEN_KEY = "auth_fallback_token";
+export const AI_CHAT_STORAGE_KEY = "billing_ai_chat_history_v1";
 
 const unauthorizedListeners = new Set();
 let memoryAuthToken = null;
@@ -36,6 +37,14 @@ export function setAuthToken(token) {
 
 export function clearAuthToken() {
   setAuthToken(null);
+}
+
+export function clearAiChatHistory() {
+  try {
+    window.sessionStorage.removeItem(AI_CHAT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors (e.g., restricted privacy modes)
+  }
 }
 
 export function getAuthHeaders(extraHeaders = {}) {
@@ -131,6 +140,7 @@ export async function logout() {
     });
   } finally {
     clearAuthToken();
+    clearAiChatHistory();
   }
 }
 

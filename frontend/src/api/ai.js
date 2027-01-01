@@ -4,10 +4,11 @@ const API_BASE = (
   import.meta.env.VITE_API_URL || "http://localhost:8000"
 ).replace(/\/+$/, "");
 
-export async function sendAiMessage(message, history = []) {
+export async function sendAiMessage(message, history = [], { signal } = {}) {
   const res = await fetch(`${API_BASE}/ai/chat`, {
     method: "POST",
     credentials: "include",
+    signal,
     headers: getAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       message,

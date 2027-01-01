@@ -2,11 +2,54 @@ import { Fragment, useState, useRef, useEffect } from "react";
 import { sendAiMessage } from "../api/ai";
 import "./AiChatDrawer.css";
 
-const QUICK_PROMPTS = [
-  "Give me a quick billing summary",
-  "Which accounts have unpaid balances?",
-  "What renewals are coming up soon?",
+const STORAGE_KEY = "billing_ai_chat_history_v1";
+const INITIAL_MESSAGES = [
+  {
+    role: "assistant",
+    content:
+      "Hi! I can help summarize your billing totals, unpaid balances, and upcoming renewals.",
+  },
 ];
+
+const QUICK_PROMPTS = [
+  "Billing Summary",
+  "Unpaid Accounts",
+  "Upcoming renewals",
+];
+
+function loadSavedMessages() {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return INITIAL_MESSAGES;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_MESSAGES;
+    const valid = parsed.filter(
+      (m) =>
+        m &&
+        (m.role === "user" || m.role === "assistant") &&
+        typeof m.content === "string"
+    );
+    return valid.length > 0 ? valid : INITIAL_MESSAGES;
+  } catch {
+    return INITIAL_MESSAGES;
+  }
+}
+
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand("copy");
+  document.body.removeChild(ta);
+}
 
 function renderInlineFormatting(text) {
   const tokens = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
@@ -66,26 +109,104 @@ function ChatMarkdown({ content }) {
 export default function AiChatDrawer() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
-  const [messages, setMessages] = useState([
-    {
-      role: "assistant",
-      content:
-        "Hi! I can help summarize your billing totals, unpaid balances, and upcoming renewals.",
-    },
-  ]);
+  const [messages, setMessages] = useState(loadSavedMessages);
   const [loading, setLoading] = useState(false);
+  const [slowHint, setSlowHint] = useState(false);
   const [error, setError] = useState("");
+  const [copiedIdx, setCopiedIdx] = useState(null);
+
   const bottomRef = useRef(null);
+  const abortRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [messages]);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowHint(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSlowHint(true);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (open) {
       bottomRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages, open, loading]);
+  }, [messages, open, loading, slowHint]);
+
+  function handleClearChat() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setSlowHint(false);
+    setError("");
+    setCopiedIdx(null);
+    setMessages(INITIAL_MESSAGES);
+    try {
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+
+  function handleCancelRequest() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setSlowHint(false);
+    setError("Request cancelled.");
+  }
+
+  async function handleCopyReply(text, idx) {
+    try {
+      await copyText(text);
+      setCopiedIdx(idx);
+      window.setTimeout(() => {
+        setCopiedIdx((curr) => (curr === idx ? null : curr));
+      }, 1500);
+    } catch {
+      setError("Could not copy reply.");
+    }
+  }
 
   async function handleSend(text) {
     const trimmed = (text ?? input).trim();
     if (!trimmed || loading) return;
+
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     const userMessage = { role: "user", content: trimmed };
     const nextHistory = [...messages, userMessage];
@@ -94,19 +215,29 @@ export default function AiChatDrawer() {
     setInput("");
     setError("");
     setLoading(true);
+    setSlowHint(false);
 
     try {
-      const reply = await sendAiMessage(trimmed, nextHistory);
+      const reply = await sendAiMessage(trimmed, nextHistory, {
+        signal: controller.signal,
+      });
       setMessages((prev) => [
         ...prev,
         { role: "assistant", content: reply || "No response received." },
       ]);
     } catch (err) {
+      if (err?.name === "AbortError") {
+        return;
+      }
       if (err.status !== 401) {
         setError(err.message || "Something went wrong. Please try again.");
       }
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+        setSlowHint(false);
+      }
     }
   }
 
@@ -142,14 +273,25 @@ export default function AiChatDrawer() {
               Uses pre-aggregated billing summaries
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            className="ai-close-btn"
-            aria-label="Close AI Assistant"
-          >
-            ✕
-          </button>
+          <div className="ai-header-actions">
+            <button
+              type="button"
+              onClick={handleClearChat}
+              className="ai-icon-btn"
+              aria-label="Clear chat history"
+              title="Clear chat"
+            >
+              ↺
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="ai-close-btn"
+              aria-label="Close AI Assistant"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         <div className="ai-messages">
@@ -157,7 +299,20 @@ export default function AiChatDrawer() {
             <div key={idx} className={`ai-msg-row ${msg.role}`}>
               <div className={`ai-msg-bubble ${msg.role}`}>
                 {msg.role === "assistant" ? (
-                  <ChatMarkdown content={msg.content} />
+                  <>
+                    <ChatMarkdown content={msg.content} />
+                    {idx > 0 && (
+                      <div className="ai-msg-actions">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyReply(msg.content, idx)}
+                          className="ai-copy-btn"
+                        >
+                          {copiedIdx === idx ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   msg.content
                 )}
@@ -168,7 +323,16 @@ export default function AiChatDrawer() {
           {loading && (
             <div className="ai-msg-row assistant">
               <div className="ai-msg-bubble assistant loading">
-                Thinking...
+                <div>
+                  {slowHint ? "Waking up server..." : "Thinking..."}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelRequest}
+                  className="ai-cancel-btn"
+                >
+                  Cancel
+                </button>
               </div>
             </div>
           )}
@@ -199,6 +363,8 @@ export default function AiChatDrawer() {
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about your billing..."
             disabled={loading}
+            enterKeyHint="send"
+            autoComplete="off"
             className="ai-input"
           />
           <button
